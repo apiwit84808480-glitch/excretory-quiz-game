@@ -316,6 +316,7 @@ select{font:inherit;font-family:var(--f-display);font-size:18px;padding:8px 14px
         <ul>
           <li><b>สุ่ม 30 ข้อ จับเวลา</b> สุ่มจากคลัง 100 ข้อทุกครั้ง โหมดง่ายได้เวลารวม 30 นาที โหมดยาก 45 นาที</li>
           <li><b>ครบ 100 ข้อ ไม่จับเวลา</b> ทำทั้งคลังแบบสบาย ๆ</li>
+          <li>ทุกรอบสลับทั้งลำดับข้อและลำดับตัวเลือกใหม่ ช้อยจะไม่เรียงเหมือนรอบก่อน</li>
           <li>ปรับจำนวนข้อ เวลาต่อข้อ และแบบจับเวลาได้ที่ “ตั้งค่า”</li>
         </ul>
       </div>
@@ -356,8 +357,8 @@ select{font:inherit;font-family:var(--f-display);font-size:18px;padding:8px 14px
       </button>
     </div>
     <div class="fmts" role="radiogroup" aria-label="รูปแบบ">
-      <button class="fmt sk pale-sun" type="button" role="radio" id="fmt-timed" data-all="0" aria-checked="true"><b id="fmt-timed-t">สุ่ม 30 ข้อ • จับเวลา</b><span>สุ่มใหม่ทุกครั้งที่เล่น</span></button>
-      <button class="fmt sk pale-sun r3" type="button" role="radio" id="fmt-all" data-all="1" aria-checked="false"><b>ครบ 100 ข้อ • ไม่จับเวลา</b><span>ทำทั้งคลัง ไม่ต้องรีบ</span></button>
+      <button class="fmt sk pale-sun" type="button" role="radio" id="fmt-timed" data-all="0" aria-checked="true"><b id="fmt-timed-t">สุ่ม 30 ข้อ • จับเวลา</b><span>สุ่มข้อและลำดับช้อยใหม่ทุกรอบ</span></button>
+      <button class="fmt sk pale-sun r3" type="button" role="radio" id="fmt-all" data-all="1" aria-checked="false"><b>ครบ 100 ข้อ • ไม่จับเวลา</b><span>ทำทั้งคลัง ลำดับข้อและช้อยเปลี่ยนทุกรอบ</span></button>
     </div>
     <details class="settings panel sk paper r2" id="settings">
       <summary>⚙ ตั้งค่า</summary>
@@ -385,7 +386,6 @@ select{font:inherit;font-family:var(--f-display);font-size:18px;padding:8px 14px
             <button type="button" class="sk paper flat r2" data-timer="each" aria-pressed="false">จับทีละข้อ</button>
           </div>
         </div>
-        <label class="tog"><input type="checkbox" id="opt-shuffle" checked><span>สลับลำดับตัวเลือก<small>ช้อยถูกจะไม่อยู่ที่เดิมทุกครั้ง</small></span></label>
         <label class="tog"><input type="checkbox" id="opt-instant"><span>เฉลยทันทีหลังตอบ (โหมดฝึก)<small>ตอบแล้วเห็นเฉลยและคำอธิบายเลย เปลี่ยนคำตอบไม่ได้</small></span></label>
         <label class="tog"><input type="checkbox" id="opt-sound" checked><span>เสียงประกอบ</span></label>
         <div><button class="btn small sk paper" type="button" id="btn-reset">คืนค่าเริ่มต้น</button></div>
@@ -459,7 +459,7 @@ const store = {
 };
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const fmtTime = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-const DEF = { count: 30, perQe: 60, perQh: 90, timer: "total", shuffle: true, instant: false, sound: true };
+const DEF = { count: 30, perQe: 60, perQh: 90, timer: "total", instant: false, sound: true };
 
 let BANK = null;
 const S = { screen: "home", diff: "e", all: false, settings: Object.assign({}, DEF, store.get("settings", {})), session: null, filter: "wrong" };
@@ -659,7 +659,6 @@ function renderMode() {
   for (const b of $$("#seg-count button")) { b.setAttribute("aria-pressed", String(+b.dataset.count === S.settings.count)); b.disabled = S.all; }
   for (const b of $$("#seg-timer button")) { b.setAttribute("aria-pressed", String(b.dataset.timer === S.settings.timer)); b.disabled = S.all; }
   $("#sel-perq").value = String(perQ()); $("#sel-perq").disabled = S.all;
-  $("#opt-shuffle").checked = S.settings.shuffle;
   $("#opt-instant").checked = S.settings.instant;
   $("#opt-sound").checked = S.settings.sound;
   const pool = BANK ? BANK.filter(q => q.m === S.diff).length : 100;
@@ -676,11 +675,28 @@ function fmtLong(sec) {
 }
 
 /* ---------------- session ---------------- */
+// Choices are reshuffled every round; an order is never the same as the last round's on this device.
+// Options such as "ทั้ง A และ B" refer to the other options, so they always stay last.
+const STAY_LAST = /^(ทั้ง [A-Fก-ง] และ [A-Fก-ง]|ถูกทุกข้อ|ไม่มีข้อใดถูก)/;
+function shuffleChoices(q, prev) {
+  const idx = q.c.map((_, j) => j);
+  const tail = idx.filter(j => STAY_LAST.test(q.c[j]));
+  const body = idx.filter(j => !STAY_LAST.test(q.c[j]));
+  let o = body.concat(tail);
+  for (let t = 0; t < 12; t++) {
+    o = shuffle(body.slice()).concat(tail);
+    if (body.length < 2 || o.join() !== prev) break;
+  }
+  return o;
+}
 function newSession() {
   const pool = shuffle(BANK.map((q, i) => i).filter(i => BANK[i].m === S.diff));
   const n = S.all ? pool.length : Math.min(S.settings.count, pool.length);
   const ids = pool.slice(0, n);
-  const orders = ids.map(i => { const q = BANK[i]; const o = q.c.map((_, j) => j); return (S.settings.shuffle && !q.n) ? shuffle(o) : o; });
+  const lastOrd = store.get("lastOrder", {});
+  const orders = ids.map(i => shuffleChoices(BANK[i], lastOrd[i]));
+  ids.forEach((id, k) => { lastOrd[id] = orders[k].join(); });
+  store.set("lastOrder", lastOrd);
   const now = Date.now(), pq = perQ(), timed = !S.all;
   return {
     diff: S.diff, all: S.all, ids, orders, ans: Array(n).fill(null), seen: Array(n).fill(false), lock: Array(n).fill(false),
@@ -927,7 +943,6 @@ for (const b of $$(".fmt")) b.addEventListener("click", () => { S.all = b.datase
 for (const b of $$("#seg-count button")) b.addEventListener("click", () => { S.settings.count = +b.dataset.count; saveSettings(); renderMode(); });
 for (const b of $$("#seg-timer button")) b.addEventListener("click", () => { S.settings.timer = b.dataset.timer; saveSettings(); renderMode(); });
 $("#sel-perq").addEventListener("change", e => { S.settings[S.diff === "e" ? "perQe" : "perQh"] = +e.target.value; saveSettings(); renderMode(); });
-$("#opt-shuffle").addEventListener("change", e => { S.settings.shuffle = e.target.checked; saveSettings(); });
 $("#opt-instant").addEventListener("change", e => { S.settings.instant = e.target.checked; saveSettings(); });
 $("#opt-sound").addEventListener("change", e => { S.settings.sound = e.target.checked; saveSettings(); });
 $("#btn-reset").addEventListener("click", () => { S.settings = Object.assign({}, DEF); saveSettings(); renderMode(); });
