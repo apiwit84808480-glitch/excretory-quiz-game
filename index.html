@@ -180,10 +180,11 @@ select{font:inherit;font-family:var(--f-display);font-size:18px;padding:8px 14px
 .fb b{font-family:var(--f-display);font-weight:400;font-size:24px}
 .qnav{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .qnav .mid{display:flex;gap:10px}
-.overlay{position:fixed;inset:0;z-index:20;background:rgba(30,27,34,.45);display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
-.dialog{width:min(560px,100%);max-height:calc(100vh - 40px);overflow:auto;padding:22px;display:flex;flex-direction:column;gap:16px}
+.overlay{position:fixed;inset:0;z-index:20;background:rgba(30,27,34,.45);display:flex;overflow-y:auto;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.dialog{width:min(560px,100%);margin:auto;padding:22px;display:flex;flex-direction:column;gap:16px}
 .dialog h3{font-size:28px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px}
+/* only the number grid scrolls, so the paper frame and the buttons below it stay put even with 250 questions */
+.grid{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px;max-height:max(150px,calc(100vh - 300px));max-height:max(150px,calc(100dvh - 300px));overflow-y:auto;overflow-x:hidden;padding:8px 6px;margin:0 -6px;overscroll-behavior:contain}
 .grid button{border:0;background:none;cursor:pointer;min-height:46px;font-family:var(--f-display);font-size:18px}
 .grid button::after{display:none}
 .grid button.cur{transform:scale(1.08) rotate(-3deg)}
@@ -866,7 +867,7 @@ function updateTimer() {
 function openDialog(html, onBind) {
   $("#dialog").innerHTML = html; $("#overlay").hidden = false;
   onBind && onBind($("#dialog"));
-  const f = $("#dialog button"); f && f.focus();
+  const f = $("#dialog button"); f && f.focus({ preventScroll: true });
 }
 function closeDialog() { $("#overlay").hidden = true; $("#dialog").innerHTML = ""; }
 function openGrid() {
@@ -882,9 +883,12 @@ function openGrid() {
     <div id="submit-zone" class="row-btns"><button type="button" class="btn small sk paper" data-x="close">ทำต่อ</button><button type="button" class="btn small sk sun r2" data-x="submit">ส่งคำตอบ</button></div>`,
     dlg => {
       for (const b of $$(".grid button", dlg)) b.addEventListener("click", () => { clearTimeout(advTimer); ss.idx = +b.dataset.k; closeDialog(); renderQuiz(); });
+      const grid = $(".grid", dlg), cur = $(".grid .cur", dlg);
+      if (grid && cur) grid.scrollTop = cur.offsetTop - grid.clientHeight / 2 + cur.offsetHeight / 2;
       $("[data-x=close]", dlg).addEventListener("click", closeDialog);
       $("[data-x=submit]", dlg).addEventListener("click", () => {
         if (!left) { closeDialog(); return finish("submit"); }
+        $(".grid", dlg).hidden = true; $(".legend", dlg).hidden = true;
         $("#submit-zone", dlg).outerHTML = `<div class="panel sk pale-berry flat" id="submit-zone"><p style="margin-bottom:12px">ยังเหลือ <b>${left} ข้อ</b> ที่ยังไม่ได้ตอบ ข้อที่ไม่ตอบจะนับว่าผิด ส่งเลยไหม?</p><div class="row-btns"><button type="button" class="btn small sk paper" data-x="back">กลับไปทำต่อ</button><button type="button" class="btn small sk berry r2" data-x="sure">ส่งเลย</button></div></div>`;
         $("[data-x=back]", dlg).addEventListener("click", closeDialog);
         $("[data-x=sure]", dlg).addEventListener("click", () => { closeDialog(); finish("submit"); });
